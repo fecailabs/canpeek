@@ -21,5 +21,6 @@ extern int suiteFails;
 
 int codecSuite(void);
 int logSuite(void);
+int cliSuite(void);
 
 #endif

@@ -7,6 +7,7 @@
 
 #include "suites.h"
 #include "../src/logio.h"
+#include "../src/cmdline.h"
 
 static struct LogEntry mkEntry(double stamp, const char *iface, const char *spec) {
     struct LogEntry e;
@@ -249,5 +250,92 @@ int logSuite(void) {
     testTable();
     testParseLogLine();
     testReadLogErrors();
+    return suiteFails - start;
+}
+
+static void testSendSpec(void) {
+    struct CliOpts o;
+    struct CanFrame f;
+    char *av1[] = {(char *)"canpeek", (char *)"send", (char *)"-i", (char *)"vcan0",
+                   (char *)"123#DEADBEEF"};
+    char *av2[] = {(char *)"canpeek", (char *)"send", (char *)"-i", (char *)"vcan0",
+                   (char *)"800#01"};
+    char *av3[] = {(char *)"canpeek", (char *)"send", (char *)"-i", (char *)"vcan0",
+                   (char *)"1A2B3C4D#0102030405060708"};
+
+    CHECKMSG(parseArgs(5, av1, &o) == 0 && o.mode == CLIMODESEND
+          && strcmp(o.spec, "123#DEADBEEF") == 0 && strcmp(o.iface, "vcan0") == 0,
+          "send args captured");
+    CHECKMSG(frameFromSpec(o.spec, &f) == PARSEOK && f.id == 0x123u && f.dlc == 4u
+          && f.data[0] == 0xDE && f.data[1] == 0xAD && f.data[2] == 0xBE && f.data[3] == 0xEF
+          && f.extended == 0 && f.rtr == 0,
+          "send arg builds exact frame through codec");
+    CHECKMSG(parseArgs(5, av2, &o) == 0 && frameFromSpec(o.spec, &f) != PARSEOK,
+          "send arg rejects oversized id via codec");
+    CHECKMSG(parseArgs(5, av3, &o) == 0 && frameFromSpec(o.spec, &f) == PARSEOK
+          && f.extended == 1 && f.dlc == 8u && f.data[7] == 0x08,
+          "send arg builds extended frame");
+}
+
+static void testSniffArgs(void) {
+    struct CliOpts o;
+    char *av1[] = {(char *)"canpeek", (char *)"sniff", (char *)"-i", (char *)"vcan0",
+                   (char *)"--filter", (char *)"123", (char *)"--mask", (char *)"7ff",
+                   (char *)"--count", (char *)"5", (char *)"--json"};
+    char *av2[] = {(char *)"canpeek", (char *)"sniff", (char *)"-i", (char *)"vcan0"};
+    char *av3[] = {(char *)"canpeek", (char *)"sniff", (char *)"-i", (char *)"vcan0",
+                   (char *)"--filter", (char *)"1a2b3c4d"};
+
+    CHECKMSG(parseArgs(11, av1, &o) == 0 && o.mode == CLIMODESNIFF
+          && strcmp(o.iface, "vcan0") == 0 && o.filter == 0x123u && o.mask == 0x7FFu
+          && o.count == 5 && o.json == 1 && o.quiet == 0,
+          "sniff args parsed exactly");
+    CHECKMSG(parseArgs(4, av2, &o) == 0 && o.count == -1 && o.speed == 1.0
+          && o.filter == 0u && o.mask == 0u && o.json == 0,
+          "sniff defaults applied");
+    CHECKMSG(parseArgs(6, av3, &o) == 0 && o.filter == 0x1A2B3C4Du && o.mask == IDEFFMAX,
+          "filter default mask widens for extended id");
+}
+
+static void testModeArgs(void) {
+    struct CliOpts o;
+    char *av1[] = {(char *)"canpeek", (char *)"replay", (char *)"-f", (char *)"can.log",
+                   (char *)"-i", (char *)"vcan0", (char *)"--speed", (char *)"2.5", (char *)"-q"};
+    char *av2[] = {(char *)"canpeek", (char *)"diff", (char *)"-a", (char *)"x.log",
+                   (char *)"-b", (char *)"y.log"};
+    char *av3[] = {(char *)"canpeek", (char *)"log", (char *)"-i", (char *)"vcan0"};
+    char *av4[] = {(char *)"canpeek", (char *)"sniff", (char *)"--bogus"};
+    char *av5[] = {(char *)"canpeek", (char *)"sniff", (char *)"--filter"};
+    char *av6[] = {(char *)"canpeek", (char *)"sniff"};
+    char *av7[] = {(char *)"canpeek", (char *)"parse"};
+    char *av8[] = {(char *)"canpeek", (char *)"-version"};
+    char *av9[] = {(char *)"canpeek", (char *)"-h"};
+    char *av10[] = {(char *)"canpeek", (char *)"bogusmode"};
+    char *av11[] = {(char *)"canpeek", (char *)"decode", (char *)"-f", (char *)"can.log",
+                    (char *)"--count", (char *)"-2"};
+
+    CHECKMSG(parseArgs(9, av1, &o) == 0 && o.mode == CLIMODEREPLAY
+          && strcmp(o.infile, "can.log") == 0 && o.speed == 2.5 && o.quiet == 1,
+          "replay args parsed with speed and quiet");
+    CHECKMSG(parseArgs(6, av2, &o) == 0 && o.mode == CLIMODEDIFF
+          && strcmp(o.filea, "x.log") == 0 && strcmp(o.fileb, "y.log") == 0,
+          "diff args parsed");
+    CHECKMSG(parseArgs(4, av3, &o) != 0, "log without output file rejected");
+    CHECKMSG(parseArgs(3, av4, &o) != 0, "unknown flag rejected");
+    CHECKMSG(parseArgs(3, av5, &o) != 0, "missing flag value rejected");
+    CHECKMSG(parseArgs(2, av6, &o) != 0, "sniff without iface rejected");
+    CHECKMSG(parseArgs(2, av7, &o) != 0, "parse without spec rejected");
+    CHECKMSG(parseArgs(2, av8, &o) == 0 && o.mode == CLIMODEVERSION, "version mode detected");
+    CHECKMSG(parseArgs(2, av9, &o) == 0 && o.mode == CLIMODEHELP, "help mode detected");
+    CHECKMSG(parseArgs(2, av10, &o) != 0, "unknown mode rejected");
+    CHECKMSG(parseArgs(6, av11, &o) != 0, "negative count rejected");
+}
+
+int cliSuite(void) {
+    int start = suiteFails;
+
+    testSendSpec();
+    testSniffArgs();
+    testModeArgs();
     return suiteFails - start;
 }
