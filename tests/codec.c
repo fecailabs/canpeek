@@ -136,6 +136,7 @@ int codecSuite(void) {
 
 int main(void) {
     int failed = codecSuite();
+    failed += logSuite();
 
     printf("checks run: %d, checks failed: %d\n", suiteChecks, suiteFails);
     if (failed == 0) {

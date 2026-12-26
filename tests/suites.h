@@ -20,5 +20,6 @@ extern int suiteFails;
 #define CHECK(cond) CHECKMSG((cond), #cond)
 
 int codecSuite(void);
+int logSuite(void);
 
 #endif
